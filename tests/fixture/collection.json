@@ -1,0 +1,44 @@
+{
+  "app": "apiworkbench",
+  "format": 1,
+  "collections": [
+    {
+      "name": "Fixture",
+      "requests": [
+        {
+          "name": "Health",
+          "method": "GET",
+          "url": "{{base}}/health.json",
+          "assertions": [
+            {
+              "kind": "statusEquals",
+              "t": "",
+              "x": "200",
+              "e": true
+            },
+            {
+              "kind": "jsonEquals",
+              "t": "ok",
+              "x": "true",
+              "e": true
+            }
+          ]
+        },
+        {
+          "name": "Missing",
+          "method": "GET",
+          "url": "{{base}}/nope.json",
+          "assertions": [
+            {
+              "kind": "statusEquals",
+              "t": "",
+              "x": "404",
+              "e": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "environments": []
+}

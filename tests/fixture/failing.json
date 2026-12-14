@@ -1,0 +1,25 @@
+{
+  "app": "apiworkbench",
+  "format": 1,
+  "collections": [
+    {
+      "name": "Failing fixture",
+      "requests": [
+        {
+          "name": "Expects 200 from a missing file",
+          "method": "GET",
+          "url": "{{base}}/nope.json",
+          "assertions": [
+            {
+              "kind": "statusEquals",
+              "t": "",
+              "x": "200",
+              "e": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "environments": []
+}

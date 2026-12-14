@@ -1,0 +1,25 @@
+{
+  "app": "apiworkbench",
+  "format": 1,
+  "collections": [
+    {
+      "name": "Data fixture",
+      "requests": [
+        {
+          "name": "Page",
+          "method": "GET",
+          "url": "{{base}}/{{page}}.json",
+          "assertions": [
+            {
+              "kind": "statusEquals",
+              "t": "",
+              "x": "200",
+              "e": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "environments": []
+}

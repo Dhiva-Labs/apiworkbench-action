@@ -1,0 +1,120 @@
+name: Test the action
+
+# Runs the action from this checkout against a local HTTP server and a fixture
+# collection, on Linux and Windows, x64 and arm64. It downloads a published
+# apiworkbench-cli release, so it only passes once a release with the
+# standalone archives exists (ApiWorkbench 1.6.0 or newer).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: apiworkbench-cli version to test (latest, or like 1.6.0)
+        default: latest
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm]
+    env:
+      VERSION: ${{ inputs.version || 'latest' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start a local server for the fixtures
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory tests/fixture > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8765/health.json && break
+            sleep 1
+          done
+
+      - name: A passing collection
+        id: pass
+        uses: ./
+        with:
+          collection: collection.json
+          environment: environment.json
+          working-directory: tests/fixture
+          reporters: cli,junit,html
+          version: ${{ env.VERSION }}
+
+      - name: A second run uses the cache and a data file
+        id: data
+        uses: ./
+        with:
+          collection: data-collection.json
+          environment: environment.json
+          data: data.csv
+          iterations: 2
+          working-directory: tests/fixture
+          report-directory: reports-data
+          version: ${{ env.VERSION }}
+
+      - name: A failing collection fails the step
+        id: fail
+        continue-on-error: true
+        uses: ./
+        with:
+          collection: failing.json
+          environment: environment.json
+          working-directory: tests/fixture
+          report-directory: reports-fail
+          version: ${{ env.VERSION }}
+
+      - name: Check the results
+        env:
+          PASS_EXIT: ${{ steps.pass.outputs.exit-code }}
+          PASS_JUNIT: ${{ steps.pass.outputs.junit-report }}
+          PASS_HTML: ${{ steps.pass.outputs.html-report }}
+          DATA_JSON: ${{ steps.data.outputs.json-report }}
+          FAIL_OUTCOME: ${{ steps.fail.outcome }}
+          FAIL_EXIT: ${{ steps.fail.outputs.exit-code }}
+          USED_VERSION: ${{ steps.pass.outputs.version }}
+        run: |
+          echo "apiworkbench-cli $USED_VERSION"
+          [ "$PASS_EXIT" = 0 ]
+          [ -s "$PASS_JUNIT" ] && grep -q 'failures="0"' "$PASS_JUNIT"
+          [ -s "$PASS_HTML" ]
+          grep -q '"executed": 2' "$DATA_JSON"
+          [ "$FAIL_OUTCOME" = failure ]
+          [ "$FAIL_EXIT" = 1 ]
+          apiworkbench-cli --version
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: reports-${{ matrix.os }}
+          path: |
+            apiworkbench-reports
+            reports-data
+            reports-fail
+          if-no-files-found: warn
+
+  macos-message:
+    name: macOS gives a clear error
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: mac
+        continue-on-error: true
+        uses: ./
+        with:
+          collection: tests/fixture/collection.json
+      - name: The step failed, with the explanation
+        env:
+          OUTCOME: ${{ steps.mac.outcome }}
+        run: '[ "$OUTCOME" = failure ]'
