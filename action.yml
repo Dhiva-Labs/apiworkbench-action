@@ -1,0 +1,124 @@
+name: ApiWorkbench collection runner
+description: Run an ApiWorkbench or Postman collection in CI with apiworkbench-cli, with JUnit, JSON and HTML reports and a job summary.
+author: Dhiva Labs
+branding:
+  icon: check-circle
+  color: orange
+
+inputs:
+  collection:
+    description: Path of the collection to run (an ApiWorkbench workspace export or a Postman collection), relative to working-directory.
+    required: true
+  environment:
+    description: Environment file (-e), relative to working-directory.
+    required: false
+    default: ''
+  globals:
+    description: Globals file (-g), relative to working-directory.
+    required: false
+    default: ''
+  data:
+    description: Data file, CSV or JSON, with one iteration per row (-d).
+    required: false
+    default: ''
+  iterations:
+    description: Number of iterations (-n).
+    required: false
+    default: ''
+  reporters:
+    description: Comma-separated reporters (-r) out of cli, json, junit and html. The JSON report is always written, for the job summary.
+    required: false
+    default: cli,junit
+  working-directory:
+    description: Folder to run in. Relative paths of the collection, files and file bodies start here.
+    required: false
+    default: .
+  version:
+    description: apiworkbench-cli version, like 1.6.0, or latest for the newest published release.
+    required: false
+    default: latest
+  args:
+    description: Extra flags for apiworkbench-cli run, split into words like a shell would but not run by one, so $VARIABLES are not expanded (for example --bail --folder Users). Keep secrets out of it.
+    required: false
+    default: ''
+  report-directory:
+    description: Folder the reports are written to, relative to the workspace.
+    required: false
+    default: apiworkbench-reports
+  github-token:
+    description: Token for the GitHub API call that resolves "latest". Only read access to public data is needed.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: Exit code of apiworkbench-cli (0 passed, 1 a check failed, 2 wrong arguments).
+    value: ${{ steps.run.outputs.exit-code }}
+  version:
+    description: The apiworkbench-cli version that was used.
+    value: ${{ steps.resolve.outputs.version }}
+  report-directory:
+    description: Absolute path of the folder holding the reports.
+    value: ${{ steps.run.outputs.report-directory }}
+  json-report:
+    description: Path of the JSON report.
+    value: ${{ steps.run.outputs.json-report }}
+  junit-report:
+    description: Path of the JUnit XML report, when the junit reporter ran.
+    value: ${{ steps.run.outputs.junit-report }}
+  html-report:
+    description: Path of the HTML report, when the html reporter ran.
+    value: ${{ steps.run.outputs.html-report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve the apiworkbench-cli release
+      id: resolve
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        PY="$(command -v python3 || command -v python || true)"
+        [ -n "$PY" ] || { echo "::error::Python 3.9 or newer is needed on the runner"; exit 1; }
+        "$PY" "$GITHUB_ACTION_PATH/scripts/awcli.py" resolve
+
+    # The archive is cached; its checksum is fetched and checked on every run,
+    # so a cache hit is verified the same way as a download.
+    - name: Cache the archive
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/apiworkbench-cli-download
+        key: apiworkbench-cli-${{ steps.resolve.outputs.version }}-${{ steps.resolve.outputs.os }}-${{ steps.resolve.outputs.arch }}
+
+    - name: Install apiworkbench-cli
+      id: install
+      shell: bash
+      env:
+        AW_VERSION: ${{ steps.resolve.outputs.version }}
+        AW_ARCHIVE: ${{ steps.resolve.outputs.archive }}
+        AW_OS: ${{ steps.resolve.outputs.os }}
+        AW_CACHE_DIR: ${{ runner.temp }}/apiworkbench-cli-download
+        AW_INSTALL_DIR: ${{ runner.temp }}/apiworkbench-cli
+      run: |
+        PY="$(command -v python3 || command -v python)"
+        "$PY" "$GITHUB_ACTION_PATH/scripts/awcli.py" install
+
+    - name: Run the collection
+      id: run
+      shell: bash
+      env:
+        AW_EXE: ${{ steps.install.outputs.path }}
+        INPUT_COLLECTION: ${{ inputs.collection }}
+        INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        INPUT_GLOBALS: ${{ inputs.globals }}
+        INPUT_DATA: ${{ inputs.data }}
+        INPUT_ITERATIONS: ${{ inputs.iterations }}
+        INPUT_REPORTERS: ${{ inputs.reporters }}
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INPUT_ARGS: ${{ inputs.args }}
+        INPUT_REPORT_DIRECTORY: ${{ inputs.report-directory }}
+      run: |
+        PY="$(command -v python3 || command -v python)"
+        "$PY" "$GITHUB_ACTION_PATH/scripts/awcli.py" run
