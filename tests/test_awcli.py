@@ -210,6 +210,7 @@ class Install(unittest.TestCase):
             awcli.parse_sha256_file("abc  other.zip\nabd  more.zip\n", "a.zip")
 
 
+@unittest.skipIf(sys.platform == "win32", "the fake CLI is a script with a shebang")
 class Run(unittest.TestCase):
     def test_outputs_and_summary(self):
         tmp = Path(tempfile.mkdtemp())
